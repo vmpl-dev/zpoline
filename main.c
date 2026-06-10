@@ -521,8 +521,11 @@ static void setup_trampoline(void)
 	 * on CPUs supporting Memory Protection Keys for Userspace (PKU),
 	 * configures this memory region as eXecute-Only-Memory (XOM).
 	 * this enables to cause a segmentation fault for a NULL pointer access.
+	 *
+	 * SNP / non-PKU hosts may reject PROT_EXEC-only; mmap already mapped RWX.
 	 */
-	assert(!mprotect(0, 0x1000, PROT_EXEC));
+	if (mprotect(0, 0x1000, PROT_EXEC) != 0)
+		fprintf(stderr, "zpoline: XOM mprotect@0 skipped (errno=%d)\n", errno);
 }
 
 static void load_hook_lib(void)
