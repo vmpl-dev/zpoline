@@ -211,9 +211,26 @@ void ____asm_impl(void)
 	);
 }
 
+/*
+ * 8th arg (retptr) is the user return RIP after the zpoline syscall stub.
+ * Required for fork/clone/vfork: kernel dune_make_pt_regs uses RCX when VMSA
+ * RIP is not a user address (project-dune / DuneGuest kern/syscall.c).
+ */
+static long enter_syscall_hook(int64_t a1, int64_t a2, int64_t a3,
+			       int64_t a4, int64_t a5, int64_t a6,
+			       int64_t a7, int64_t a8);
+
 static long (*hook_fn)(int64_t a1, int64_t a2, int64_t a3,
 		       int64_t a4, int64_t a5, int64_t a6,
-		       int64_t a7) = enter_syscall;
+		       int64_t a7, int64_t a8) = enter_syscall_hook;
+
+static long enter_syscall_hook(int64_t a1, int64_t a2, int64_t a3,
+			       int64_t a4, int64_t a5, int64_t a6,
+			       int64_t a7, int64_t a8)
+{
+	(void)a8;
+	return enter_syscall(a1, a2, a3, a4, a5, a6, a7);
+}
 
 long syscall_hook(int64_t rdi, int64_t rsi,
 		  int64_t rdx, int64_t __rcx __attribute__((unused)),
@@ -255,7 +272,10 @@ long syscall_hook(int64_t rdi, int64_t rsi,
 		}
 	}
 
-	return hook_fn(rax_on_stack, rdi, rsi, rdx, r10_on_stack, r8, r9);
+	if (!hook_fn)
+		hook_fn = enter_syscall_hook;
+
+	return hook_fn(rax_on_stack, rdi, rsi, rdx, r10_on_stack, r8, r9, retptr);
 }
 
 struct disassembly_state {
@@ -555,6 +575,8 @@ static void load_hook_lib(void)
 #else
 		assert(hook_init(0, &hook_fn) == 0);
 #endif
+		if (!hook_fn)
+			hook_fn = enter_syscall_hook;
 	}
 }
 
